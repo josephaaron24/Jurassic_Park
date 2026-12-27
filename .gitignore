@@ -1,0 +1,4 @@
+jp_scratchpad.sql
+.env
+*.pem
+*.key
