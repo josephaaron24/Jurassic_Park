@@ -1,0 +1,58 @@
+BEGIN;
+
+-- 1. Create live containment sensor table linked to species catalog
+
+CREATE TABLE IF NOT EXISTS public.containment_telemetry (
+    sensor_id SERIAL PRIMARY KEY,
+    dino_id INT REFERENCES public.dinosaurs(dino_id) ON DELETE CASCADE,
+    enclosure_zone VARCHAR(20) NOT NULL,
+    expected_count INT NOT NULL,
+    detected_count INT NOT NULL,
+    latitude FLOAT NOT NULL,
+    longitude FLOAT NOT NULL,
+    sensor_status VARCHAR(20) DEFAULT 'NOMINAL',
+    last_ping TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- 2. Seed initial Isla Nublar paddock coordinates (centered around 5.528° N, -87.057° W)
+
+INSERT INTO public.containment_telemetry (
+    dino_id,
+    enclosure_zone,
+    expected_count,
+    detected_count,
+    latitude, longitude,
+    sensor_status,
+    last_ping
+)
+SELECT
+    dino_id,
+    enclosure_zone,
+    CASE WHEN diet = 'Carnivore' THEN 2 ELSE 6 END AS expected_count,
+    CASE WHEN diet = 'Carnivore' THEN 2 ELSE 6 END AS detected_count,
+    5.528 + (SIN(dino_id * 1.3) * 0.028) AS latitude,
+    -87.057 + (COS(dino_id * 1.3) * 0.028) AS longitude,
+    'NOMINAL',
+    NOW()
+FROM public.dinosaurs
+ON CONFLICT DO NOTHING;
+
+-- 3. Create Superset-ready reporting view with Title Case aliases & variance calculation
+
+CREATE OR REPLACE VIEW public.live_park_tracker AS
+SELECT
+    t.sensor_id,
+    d.dino_id,
+    d.name AS "Species",
+    d.diet AS "Diet",
+    t.enclosure_zone AS "Enclosure Zone",
+    t.expected_count AS "Expected Count",
+    t.detected_count AS "Detected Count",
+    (t.detected_count - t.expected_count) AS "Population Variance",
+    t.sensor_status AS "Sensor Status",
+    t.latitude,
+    t.longitude,
+    t.last_ping AS "Last Ping"
+FROM public.containment_telemetry t
+JOIN public.dinosaurs d
+    ON t.dino_id = d.dino_id;
